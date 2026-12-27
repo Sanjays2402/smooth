@@ -240,6 +240,17 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
+    /// Lets go of what is older than `hours`; 0 keeps everything, and pinned things always stay.
+    /// `None` when nothing was old enough, otherwise the image files that fell out.
+    pub fn expire(&mut self, now: i64, hours: u32) -> Option<Vec<String>> {
+        if hours == 0 {
+            return None;
+        }
+        let before = now - i64::from(hours) * 3600;
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(|i| !i.pinned && i.at < before);
+        self.items = keep;
+        (!gone.is_empty()).then(|| images(&gone))
+    }
     /// Older versions wrote login codes down. True if there were any.
     pub fn forget_codes(&mut self) -> bool {
         let n = self.items.len();
@@ -404,6 +415,20 @@ mod tests {
         assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
         assert_eq!(serde_json::from_str::<Stash>(&kept).unwrap().next, 3, "the next one gets a number of its own");
         assert!(s.forget_codes() && !s.forget_codes() && s.items.len() == 2);
+    }
+    #[test]
+    fn old_things_expire_unless_pinned() {
+        let mut s = Stash::default();
+        s.push(image("old"), 100, Some(SHOT));
+        s.push(text("kept"), 100, None);
+        s.push(text("old"), 100, None);
+        s.push(text("new"), 5000, None);
+        s.items[2].pinned = true;
+        assert_eq!(s.expire(5000, 0), None, "no limit");
+        assert_eq!(s.expire(3600, 1), None, "not old enough yet");
+        assert_eq!(s.expire(3800, 1), Some(vec!["old.png".to_string()]));
+        let left: Vec<_> = s.items.iter().map(|i| i.kind.clone()).collect();
+        assert_eq!(left, [text("new"), text("kept")]);
     }
     #[test]
     fn reads_what_older_versions_wrote() {

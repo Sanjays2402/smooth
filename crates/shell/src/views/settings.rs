@@ -294,6 +294,14 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            if cfg.home.stash {
+                l.section(tr("Stash"));
+                l.pick(
+                    tr("Keep copied things"),
+                    tr("Pinned ones always stay"),
+                    picks!(cfg.home.stash_hours, home.stash_hours; tr("Always") => 0, tr("1 hour") => 1, tr("1 day") => 24, tr("1 week") => 168),
+                );
+            }
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
