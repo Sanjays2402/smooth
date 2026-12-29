@@ -726,7 +726,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), &percent(1.0), 13.0, 600, c.text);
+                // It changes every few minutes, not all the time like a load, so no room is kept for more digits.
+                f.text(&percent(shown), 13.0, 600, c.text);
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);
