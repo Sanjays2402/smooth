@@ -380,6 +380,8 @@ const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
+/// The place of the days.
+const SPENT: f32 = 78.0;
 /// The worst that is about to happen to an account.
 fn trouble(p: &Plan, now: i64) -> Option<String> {
     let soon = p.windows.iter().filter(|w| w.used < 99.5).filter_map(|w| Some((w.runs_out(now)?, w)));
@@ -387,7 +389,7 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
-    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
+    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + if p.days.is_empty() { 0.0 } else { SPENT }
 }
 fn plans_height(st: &State) -> f32 {
     // The scroll extent and the space reserved by size() must agree. A gap
@@ -424,7 +426,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let icon = h.cut_left(22.0);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
+        None => sign_of(ui.p, &c, &p.maker, icon),
     }
     h.cut_left(9.0);
     if now - p.seen > 1800 {
@@ -452,7 +454,13 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         };
         let long = ui.p.measure(&when, 12.0, 400) + 6.0;
         ui.right(&when, t.cut_right(long), 12.0, 400, c.faint);
-        ui.text(&window_name(&w), t, 13.0, 400, c.dim);
+        let name = window_name(&w);
+        let mut n = t.cut_left(ui.p.measure(&name, 13.0, 400).min(t.w) + 8.0);
+        n.w = n.w.min(l.w);
+        ui.text(&name, n, 13.0, 400, c.dim);
+        if w.worth > 0.0 {
+            ui.text(&format!("{} / {}", dollars(shown * w.worth), dollars(w.worth)), t, 12.0, 400, c.faint);
+        }
         let bar = rect(l.x, l.y + 5.0, l.w, 7.0);
         ui.p.fill(bar, 3.5, load_track(&c, v));
         if shown > 0.0 {
@@ -464,11 +472,44 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
             ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.text.alpha(0.55));
         }
     }
+    if !p.days.is_empty() {
+        spent(ui, q.cut_top(SPENT), &p.days);
+    }
     if let Some(t) = trouble(p, now) {
         ui.text(&t, q.cut_top(LINE), 12.0, 400, c.warn);
     }
     if p.spare > 0 {
         ui.text(&plural(p.spare as u64, "reset left to use", "resets left to use"), q.cut_top(LINE), 12.0, 400, c.dim);
+    }
+}
+
+fn dollars(v: f32) -> String {
+    let s = if v > 0.0 && v < 0.005 { "< $0.01".into() } else { format!("${v:.2}") };
+    if smooth_core::i18n::decimal_comma() {
+        s.replace('.', ",")
+    } else {
+        s
+    }
+}
+/// What was used on each day, a bar for each. Today's stands out.
+fn spent(ui: &mut Ui, mut r: Rect, days: &[f32]) {
+    let c = ui.c;
+    let mut t = r.cut_top(20.0);
+    let all = format!("{}  {}", plural(days.len() as u64, "day", "days"), dollars(days.iter().sum()));
+    ui.right(&all, t.cut_right(ui.p.measure(&all, 12.0, 400) + 6.0), 12.0, 400, c.faint);
+    let name = tr("Today");
+    ui.text(name, t.cut_left(ui.p.measure(name, 13.0, 400) + 8.0), 13.0, 400, c.dim);
+    ui.text(&dollars(days.last().copied().unwrap_or(0.0)), t, 13.0, 600, c.text);
+    let r = rect(r.x, r.y + 6.0, r.w, r.h - 14.0);
+    let most = days.iter().copied().fold(0.0, f32::max);
+    for (i, (b, v)) in r.columns(days.len(), 4.0).into_iter().zip(days).enumerate() {
+        let h = if most > 0.0 && *v > 0.0 { (b.h * v / most).max(5.0) } else { 3.0 };
+        let col = match i + 1 == days.len() {
+            _ if *v <= 0.0 => c.track,
+            true => c.accent,
+            false => c.accent.alpha(0.45),
+        };
+        ui.p.fill(rect(b.x, b.bottom() - h, b.w, h), (b.w / 2.0).min(h / 2.0).min(4.0), col);
     }
 }
 
@@ -686,7 +727,7 @@ mod tests {
         let panel = What::Widget(Island::Ai);
         assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + 210.0);
         for i in 1..=5 {
-            let w = Window { label: String::new(), used: 87.0, resets_at: utc(&st) + 4000, length: 7200 };
+            let w = Window { label: String::new(), used: 87.0, resets_at: utc(&st) + 4000, length: 7200, worth: 0.0 };
             st.accounts.push(Plan { id: i.to_string(), windows: vec![w], spare: 1, ..Default::default() });
             let cards = i as f32 * (26.0 + HEAD + LIMIT + 2.0 * LINE) + (i - 1) as f32 * GAP;
             assert_eq!(plans_height(&st), cards);

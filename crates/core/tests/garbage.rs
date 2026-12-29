@@ -111,6 +111,13 @@ fn plan_limits() {
         ],
         |t| drop(usage::codex(t, 0)),
     );
+    feed(
+        &[
+            r#"{"balance":"95.50","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"1.25","resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"4.50"}"#,
+        ],
+        |t| usage::vercel(t, 0).into_iter().for_each(look),
+    );
+    feed(&["export A=\"b\" # c\nKEY='d'\nKEY=e"], |t| drop(usage::env_value(t, "KEY")));
 }
 
 #[test]

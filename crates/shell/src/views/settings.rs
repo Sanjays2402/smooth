@@ -451,7 +451,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.downloads",
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
-        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.number", "ai.count", "ai.detail", "ai.warn"],
+        Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.vercel", "ai.number", "ai.count", "ai.detail", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -1136,6 +1136,19 @@ fn ai(l: &mut List) {
     ways.retain(|w| w.1 != Claude::App || st.found.claude);
     l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
     l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
+    match st.found.vercel {
+        Some(n) => {
+            let sub = match n {
+                _ if !cfg.ai.vercel => tr("Asks Vercel how much of your Token Pass is used").into(),
+                0 => tr("No limits in there").into(),
+                n => format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits")),
+            };
+            l.toggle("Vercel", &sub, cfg.ai.vercel, |c| c.ai.vercel ^= true)
+        }
+        None => {
+            l.row("Vercel", tr("No key on this PC, neither in AI_GATEWAY_API_KEY nor in Hermes"), 0.0);
+        }
+    }
     for (i, s) in cfg.ai.sources.iter().enumerate() {
         let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
         let sub = match st.found.own.get(i) {

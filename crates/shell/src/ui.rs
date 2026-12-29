@@ -554,6 +554,17 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+/// The sign of a service, or its first letter.
+pub fn sign_of(p: &Painter, c: &Palette, maker: &str, r: Rect) {
+    if maker != "Vercel" {
+        return letter(p, c, maker, r);
+    }
+    plate(p, c, r, r.h * 0.26, c.track);
+    // All sides are equal. Its weight is low, so it stands a little higher than the middle.
+    let (w, h) = (r.h * 0.54, r.h * 0.54 * 0.866);
+    p.triangle(rect(r.cx() - w / 2.0, r.cy() - h * 0.56, w, h), c.text);
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),

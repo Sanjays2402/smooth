@@ -400,7 +400,9 @@ themselves, such as `node_modules`, are left out.
 
 ## Limits and faces
 
-Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
+Plan limits are read, never asked for, except where nothing on this PC knows them: the Token Pass of Vercel. That is off until
+somebody switches it on. The key is read each time and kept nowhere, goes to `ai-gateway.vercel.sh` alone, every five minutes at most, and a
+redirect is not followed. What was used on which day comes from comparing the answers (`core/spending.rs`), because Vercel charges for its report. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, the history the Claude app keeps of its percentages (without when they start over; that is taken from another reading if one knows), and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. When its `desktop-settings.json` says that it
@@ -510,6 +512,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
+| `vercel.json` | how much of the Token Pass of Vercel was used on each of the last 35 days; never the key |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.

@@ -8,6 +8,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
 use smooth_core::removal::Remove;
+use smooth_core::spending::{Spending, Used};
 use smooth_core::stash::{is_shot, read_text, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -508,6 +509,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// Accounts Vercel told about; `None` when there is no key for it on this PC.
+    pub vercel: Option<usize>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -541,10 +544,13 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
+        let key = vercel_key();
+        let vercel = key.as_deref().filter(|_| cfg.vercel).and_then(vercel);
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, vercel: key.map(|_| vercel.iter().len()), own: vec![] };
         if cfg.t3 {
             all.extend(t3);
         }
+        all.extend(vercel);
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
                 true => usage::own(&fetched(s), s, os::util::now()),
@@ -578,6 +584,37 @@ struct Page {
 fn fetched(url: &str) -> String {
     static KEPT: Mutex<Vec<Page>> = Mutex::new(vec![]);
     kept(&KEPT, url, || os::web::get(url).unwrap_or_default())
+}
+const VERCEL: &str = "https://ai-gateway.vercel.sh/v1/credits";
+fn vercel(key: &str) -> Option<Plan> {
+    static KEPT: Mutex<Vec<Page>> = Mutex::new(vec![]);
+    let mut plan = usage::vercel(&kept(&KEPT, VERCEL, || os::web::get_with_key(VERCEL, key).unwrap_or_default()), os::util::now())?;
+    plan.days = spent(&data_dir().join("vercel.json"), &plan, Date::of(os::util::local_now()));
+    Some(plan)
+}
+/// Vercel charges for asking what was used when. So that is written down here, from what it tells for nothing: amounts and days.
+fn spent(file: &Path, p: &Plan, today: Date) -> Vec<f32> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    let was: Option<Spending> = os::util::read(file).and_then(|t| serde_json::from_str(&t).ok());
+    let mut now = was.clone().unwrap_or_default();
+    let used = |w: &usage::Window| Used { resets_at: w.resets_at, used: (w.used / 100.0 * w.worth) as f64 };
+    if let Some(short) = p.windows.first() {
+        now.note(used(short), p.windows.get(1).map(used), today);
+    }
+    if was.as_ref() != Some(&now) {
+        let new = file.with_extension("new");
+        let _ = serde_json::to_vec(&now).map(|b| std::fs::write(&new, b).and_then(|_| std::fs::rename(&new, file)));
+    }
+    now.last(usage::DAYS, today)
+}
+/// The key for the AI Gateway, where its own tools look for it, or where Hermes keeps it.
+fn vercel_key() -> Option<String> {
+    const NAME: &str = "AI_GATEWAY_API_KEY";
+    let dir = |v: &str| std::env::var_os(v).filter(|p| !p.is_empty()).map(PathBuf::from);
+    let hermes = [dir("HERMES_HOME"), dir("LOCALAPPDATA").map(|d| d.join("hermes")), dir("USERPROFILE").map(|d| d.join(".hermes"))];
+    let kept = || hermes.into_iter().flatten().find_map(|d| usage::env_value(&std::fs::read_to_string(d.join(".env")).ok()?, NAME));
+    std::env::var(NAME).ok().filter(|k| !k.is_empty()).or_else(kept)
 }
 /// Nobody waits for a page that somebody else is fetching: a server may take very long, and the other limits have nothing to do with it.
 fn kept(pages: &Mutex<Vec<Page>>, url: &str, get: impl FnOnce() -> String) -> String {

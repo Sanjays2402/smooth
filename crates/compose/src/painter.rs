@@ -312,6 +312,18 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
         }
     }
+    /// A triangle that fills `a` and points up.
+    pub fn triangle(&self, a: Rect, col: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(a.cx(), a.y), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(v2(a.right(), a.bottom()));
+            s.AddLine(v2(a.x, a.bottom()));
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {
         unsafe {
             let g = self.gfx.factory.CreatePathGeometry().ok()?;

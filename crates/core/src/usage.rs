@@ -3,6 +3,9 @@ use crate::config::{Ai, Number, Seat};
 use crate::date::{Date, DAY};
 use serde_json::Value;
 
+/// So many days are in a chart.
+pub const DAYS: usize = 14;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
     /// What is limited, when it is not simply everything: a model, a feature.
@@ -12,6 +15,8 @@ pub struct Window {
     /// Unix seconds; 0 when nobody said.
     pub resets_at: i64,
     pub length: i64,
+    /// All of it in dollars; 0 when it is not counted in money.
+    pub worth: f32,
 }
 
 /// One account somewhere.
@@ -27,6 +32,8 @@ pub struct Plan {
     pub seen: i64,
     /// How often a limit can still be reset by hand.
     pub spare: u32,
+    /// Dollars used on each of the last days, today at the end. Empty when nobody counts them.
+    pub days: Vec<f32>,
 }
 
 /// Something worth telling.
@@ -165,10 +172,10 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     let limits = v.get("rate_limits")?;
     let win = |k: &str, length: i64| {
         let w = limits.get(k)?;
-        Some(Window { label: String::new(), used: percentage(w, &["used_percentage"])?, resets_at: secs(num(w, &["resets_at"])?), length })
+        Some(Window { label: String::new(), used: percentage(w, &["used_percentage"])?, resets_at: secs(num(w, &["resets_at"])?), length, worth: 0.0 })
     };
     let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0, days: vec![] })
 }
 
 /// The time of a session file says little: what was written last can be about something else, and Windows may still show an
@@ -196,10 +203,10 @@ pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
-        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
+        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length, worth: 0.0 })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0, days: vec![] })
 }
 
 /// The last limits recorded in a Codex session file (one JSON object per line).
@@ -221,9 +228,9 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
             let Some(w) = limits.get(k).filter(|w| w.is_object()) else { continue };
             let long = num(w, &["window_minutes"]).map(|m| length(Some(m))).unwrap_or(if k == "primary" { 5 * 3600 } else { 7 * DAY });
             let resets_at = num(w, &["resets_at", "resetsAt", "reset_at"]).map(secs).or_else(|| num(w, &["resets_in_seconds"]).map(|t| seen + secs(t))).unwrap_or(0);
-            windows.push(Window { label: String::new(), used: percentage(w, &["used_percent", "usedPercent"])?, resets_at, length: long });
+            windows.push(Window { label: String::new(), used: percentage(w, &["used_percent", "usedPercent"])?, resets_at, length: long, worth: 0.0 });
         }
-        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, spare: 0 })
+        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, spare: 0, days: vec![] })
     })
 }
 
@@ -246,6 +253,7 @@ pub fn t3(json: &str) -> Option<Plan> {
                 used: percentage(w, &["usedPercent"])?,
                 resets_at: w.get("resetsAt").and_then(moment).unwrap_or(0),
                 length: length(num(w, &["windowDurationMins"])),
+                worth: 0.0,
             })
         })
         .collect();
@@ -270,7 +278,37 @@ pub fn t3(json: &str) -> Option<Plan> {
         windows,
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
         spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
+        days: vec![],
     })
+}
+
+/// What the AI Gateway of Vercel answers about the credits of a team, if it has a Token Pass. Five hours may take a fifth of what there is
+/// for the month, and that is the only place where the answer tells how much that is. A plan without this limit says too little.
+pub fn vercel(json: &str, seen: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let pass = v.get("token_pass")?;
+    let now = pass.get("window")?;
+    let limit = num(now, &["limit"]).filter(|l| *l > 0.0)?;
+    let win = |of: f64, used: f64, from: &Value, length: i64| {
+        let resets_at = from.get("resets_at").and_then(moment).unwrap_or(0);
+        Window { label: String::new(), used: (used / of * 100.0).clamp(0.0, 100.0) as f32, resets_at, length, worth: of as f32 }
+    };
+    let month = limit * 5.0;
+    let mut windows = vec![win(limit, num(now, &["used"])?, now, 5 * 3600)];
+    windows.extend(num(pass, &["remaining"]).map(|left| win(month, month - left, pass, 30 * DAY)));
+    Some(Plan { id: "vercel".into(), name: "Vercel".into(), maker: "Vercel".into(), windows, seen, spare: 0, days: vec![] })
+}
+/// A value from a file of lines like `NAME="value"`. The last one counts.
+pub fn env_value(text: &str, name: &str) -> Option<String> {
+    let value = |l: &str| {
+        let l = l.trim();
+        let (k, v) = l.strip_prefix("export ").unwrap_or(l).split_once('=')?;
+        let v = v.trim();
+        let quoted = ['"', '\''].iter().find_map(|q| v.strip_prefix(*q)?.split_once(*q));
+        let v = quoted.map_or_else(|| v.split(" #").next().unwrap_or("").trim(), |q| q.0);
+        (k.trim() == name && !v.is_empty()).then(|| v.to_string())
+    };
+    text.lines().rev().find_map(value)
 }
 
 /// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
@@ -293,11 +331,12 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
                 used: (num(w, &["used"])? / of * 100.0).clamp(0.0, 100.0) as f32,
                 resets_at: w.get("resets_at").and_then(moment).unwrap_or(0),
                 length: length(num(w, &["minutes"])),
+                worth: 0.0,
             })
         };
         let windows: Vec<_> = v.get("windows")?.as_array()?.iter().filter_map(one).collect();
         let seen = v.get("seen").and_then(moment).unwrap_or(seen);
-        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, spare: 0 })
+        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, spare: 0, days: vec![] })
     };
     list.iter().filter_map(plan).collect()
 }
@@ -306,7 +345,7 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
 mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
-        Window { label: String::new(), used, resets_at, length }
+        Window { label: String::new(), used, resets_at, length, worth: 0.0 }
     }
     #[test]
     fn ignores_nonfinite_custom_usage() {
@@ -329,6 +368,30 @@ mod tests {
         let p = t3(t3_json).unwrap();
         assert_eq!(p.windows.len(), 1);
         assert_eq!(p.windows[0].used, 20.0);
+    }
+    #[test]
+    fn reads_the_token_pass_of_vercel() {
+        let json = r#"{"balance":"95.50","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"1.25","started_at":"2026-11-15T12:00:00.000Z","resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"4.50"}"#;
+        let p = vercel(json, 7).unwrap();
+        let at = |d: Date, h: i64| d.days() * DAY + h * 3600;
+        assert_eq!((p.id.as_str(), p.seen), ("vercel", 7));
+        assert_eq!(p.windows[0], Window { worth: 4.0, ..win(31.25, at(Date::new(2026, 11, 15), 17), 5 * 3600) });
+        assert_eq!(p.windows[1].worth, 20.0);
+        assert_eq!((p.windows[1].used.round(), p.windows[1].resets_at, p.windows[1].length), (38.0, at(Date::new(2026, 12, 1), 0), 30 * DAY));
+        // Nothing has been asked for in the last five hours, and the rest of the month could not be read.
+        let p = vercel(r#"{"token_pass":{"remaining":null,"resets_at":null,"window":{"limit":"1.00","used":"0","started_at":null,"resets_at":null}}}"#, 0).unwrap();
+        assert_eq!(p.windows, [Window { worth: 1.0, ..win(0.0, 0, 5 * 3600) }]);
+        for no in ["", "{}", r#"{"balance":"5","token_pass":null}"#, r#"{"token_pass":{"remaining":"3","window":null}}"#, r#"{"token_pass":{"remaining":"3","window":{"limit":"0","used":"0"}}}"#] {
+            assert_eq!(vercel(no, 0), None, "{no}");
+        }
+    }
+    #[test]
+    fn finds_a_value_among_others() {
+        let of = |t: &str| env_value(t, "KEY");
+        assert_eq!(of("A=1\r\nKEY=old\nKEY = new # mine\nMY_KEY=2\n#KEY=3").as_deref(), Some("new"));
+        assert_eq!(of("export KEY=\"a#b\" # c").as_deref(), Some("a#b"));
+        assert_eq!(of("KEY='x'").as_deref(), Some("x"));
+        assert_eq!([of(""), of("KEY="), of("KEY=\"\""), of("KEYS=1")], [None, None, None, None]);
     }
     #[test]
     fn reads_claude() {

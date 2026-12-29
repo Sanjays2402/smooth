@@ -31,6 +31,7 @@ pub mod release;
 pub mod removal;
 pub mod search;
 pub mod secrets;
+pub mod spending;
 pub mod start;
 pub mod stash;
 pub mod stats;

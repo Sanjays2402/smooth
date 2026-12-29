@@ -1093,13 +1093,18 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             })
             .collect(),
     });
-    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
-    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
+    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length, worth: 0.0 };
+    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0, days: vec![] };
     st.accounts = vec![
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
+        Plan {
+            days: [0.0, 0.08, 0.31, 0.12, 0.0, 0.0, 0.22, 0.05, 0.17, 0.0, 0.41, 0.26, 0.09, 0.12].into(),
+            ..plan("vercel", "Vercel", "Vercel", vec![Window { worth: 1.0, ..win("", 12.0, 11000, 18000) }, Window { worth: 5.0, ..win("", 37.0, 19 * 86400, 30 * 86400) }], 0)
+        },
     ];
-    st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
+    st.found = crate::jobs::Found { t3: Some(2), claude: true, vercel: Some(1), ..Default::default() };
+    st.cfg.ai.vercel = true;
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
