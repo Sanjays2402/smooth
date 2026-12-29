@@ -98,7 +98,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let Some((g, others)) = st.stats.gpus.split_first() else {
                 return ui.empty(a, g::INFO, tr("No graphics card found"), "");
             };
-            lately(ui, &mut a, g.load, &st.gpu);
+            lately(ui, &mut a, g.load, st.gpu.of(g.id));
             let r = a.cut_top(CARD);
             card(ui, rect(r.x, r.y - 4.0, r.w, r.h - 4.0), g);
             for g in others {

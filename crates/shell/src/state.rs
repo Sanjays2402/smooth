@@ -653,7 +653,7 @@ pub struct State {
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
     /// The load of the graphics card that is shown.
-    pub gpu: VecDeque<f32>,
+    pub gpu: smooth_core::gpu::Past,
     pub traffic: VecDeque<(f32, f32)>,
     /// Those to choose from, as they were when somebody last wanted to.
     pub adapters: Vec<os::stats::Adapter>,

@@ -658,7 +658,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.sized(&celsius(*t), &celsius(88.0), 13.0, 600, c.text);
             }
-            (g, _) => busy(f, form, CARD, g.map(|g| g.load), &st.gpu),
+            (g, _) => busy(f, form, CARD, g.map(|g| g.load), st.gpu.of(g.map_or(0, |g| g.id))),
         },
         Island::Disk => {
             let d = disk(st).unwrap_or_default();

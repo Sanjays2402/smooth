@@ -1626,14 +1626,9 @@ impl App {
                 let was = views::bar::meters(st);
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
-                match s.gpus.first() {
-                    Some(g) => st.gpu.push_back(g.load),
-                    None => st.gpu.clear(),
-                }
-                for load in [&mut st.cpu, &mut st.gpu] {
-                    while load.len() > 60 {
-                        load.pop_front();
-                    }
+                st.gpu.next(s.gpus.iter().map(|g| (g.id, g.load)), 60);
+                while st.cpu.len() > 60 {
+                    st.cpu.pop_front();
                 }
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();

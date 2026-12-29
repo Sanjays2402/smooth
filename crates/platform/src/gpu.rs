@@ -16,6 +16,8 @@ const OWN: u64 = 1 << 30;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Gpu {
+    /// What Windows calls it until it starts again.
+    pub id: u64,
     pub name: String,
     /// 0–1.
     pub load: f32,
@@ -108,7 +110,7 @@ impl Cards {
         all.into_iter()
             .map(|(id, c, (_, own, shared), load)| {
                 let (used, total) = if c.dedicated >= OWN { (*own, c.dedicated) } else { (own + shared, c.dedicated + c.shared) };
-                Gpu { name: c.name.clone(), load, used, total, celsius: (celsius && Some(id) == self.shown).then(|| self::celsius(id)).flatten() }
+                Gpu { id, name: c.name.clone(), load, used, total, celsius: (celsius && Some(id) == self.shown).then(|| self::celsius(id)).flatten() }
             })
             .collect()
     }
