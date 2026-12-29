@@ -381,7 +381,9 @@ const HEAD: f32 = 30.0;
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
 /// The place of the days.
-const SPENT: f32 = 78.0;
+const SPENT: f32 = 94.0;
+/// So many days have a place in the chart at least. With fewer it fills up from the left.
+const SLOTS: usize = 7;
 /// The worst that is about to happen to an account.
 fn trouble(p: &Plan, now: i64) -> Option<String> {
     let soon = p.windows.iter().filter(|w| w.used < 99.5).filter_map(|w| Some((w.runs_out(now)?, w)));
@@ -445,7 +447,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        ui.right(&fine(shown), t.cut_right(48.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
@@ -495,14 +497,18 @@ fn dollars(v: f32) -> String {
 fn spent(ui: &mut Ui, mut r: Rect, days: &[f32]) {
     let c = ui.c;
     let mut t = r.cut_top(20.0);
-    let all = format!("{}  {}", plural(days.len() as u64, "day", "days"), dollars(days.iter().sum()));
+    // On the first day both would say the same.
+    let all = if days.len() < 2 { String::new() } else { format!("{}  {}", plural(days.len() as u64, "day", "days"), dollars(days.iter().sum())) };
     ui.right(&all, t.cut_right(ui.p.measure(&all, 12.0, 400) + 6.0), 12.0, 400, c.faint);
     let name = tr("Today");
     ui.text(name, t.cut_left(ui.p.measure(name, 13.0, 400) + 8.0), 13.0, 400, c.dim);
     ui.text(&dollars(days.last().copied().unwrap_or(0.0)), t, 13.0, 600, c.text);
-    let r = rect(r.x, r.y + 6.0, r.w, r.h - 14.0);
+    let mut r = rect(r.x, r.y + 6.0, r.w, r.h - 14.0);
+    let names = r.cut_bottom(16.0);
+    let today = ui.st.today();
+    let day = |i: usize| today.add(i as i64 + 1 - days.len() as i64);
     let most = days.iter().copied().fold(0.0, f32::max);
-    for (i, (b, v)) in r.columns(days.len(), 4.0).into_iter().zip(days).enumerate() {
+    for (i, (b, v)) in r.columns(days.len().max(SLOTS), 4.0).into_iter().zip(days).enumerate() {
         let h = if most > 0.0 && *v > 0.0 { (b.h * v / most).max(5.0) } else { 3.0 };
         let col = match i + 1 == days.len() {
             _ if *v <= 0.0 => c.track,
@@ -510,6 +516,15 @@ fn spent(ui: &mut Ui, mut r: Rect, days: &[f32]) {
             false => c.accent.alpha(0.45),
         };
         ui.p.fill(rect(b.x, b.bottom() - h, b.w, h), (b.w / 2.0).min(h / 2.0).min(4.0), col);
+        let last = i + 1 == days.len();
+        // Two weeks have no room for the name of every day.
+        if days.len() <= SLOTS || (days.len() - 1 - i).is_multiple_of(2) {
+            let n = rect(b.x - b.w / 2.0, names.y + 3.0, b.w * 2.0, 13.0);
+            ui.center(smooth_core::i18n::weekday_short(day(i).weekday()), n, 10.5, if last { 600 } else { 400 }, if last { c.dim } else { c.faint });
+        }
+        let says = format!("{} · {}", smooth_core::i18n::capital(&smooth_core::i18n::long_date(day(i))), dollars(*v));
+        let s = ui.spot(rect(b.x - 2.0, r.y, b.w + 4.0, names.bottom() - r.y), &says, 0.0, Act::None);
+        (s.glow, s.tip) = (None, Some(says));
     }
 }
 
@@ -739,6 +754,11 @@ mod tests {
         assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + plans_height(&st));
     }
 
+    #[test]
+    fn a_little_is_not_shown_as_nothing() {
+        let said = [0.0, 0.0001, 0.0019, 0.0099, 0.01, 0.034, 0.5, 0.9981, 0.99999, 1.0].map(fine);
+        assert_eq!(said, ["0%", "0.1%", "0.2%", "1%", "1%", "3%", "50%", "99.8%", "99.9%", "100%"]);
+    }
     #[test]
     fn the_weather_fits_and_each_day_can_be_chosen() {
         let easel = Easel::new();

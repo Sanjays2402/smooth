@@ -43,9 +43,11 @@ impl Spending {
         let since = today.add(-DAYS).key();
         self.days.retain(|d, _| *d > since);
     }
-    /// The last `n` days, today at the end.
+    /// The last days since the first one with something on it, `n` at most, today at the end.
     pub fn last(&self, n: usize, today: Date) -> Vec<f32> {
-        (0..n as i64).rev().map(|i| self.days.get(&today.add(-i).key()).map_or(0.0, |v| *v as f32)).collect()
+        let first = self.days.keys().next().and_then(|d| Date::parse(d));
+        let n = first.map_or(0, |d| (today.days() - d.days() + 1).clamp(1, n as i64));
+        (0..n).rev().map(|i| self.days.get(&today.add(-i).key()).map_or(0.0, |v| *v as f32)).collect()
     }
 }
 
@@ -58,14 +60,15 @@ mod tests {
     #[test]
     fn what_comes_on_top_belongs_to_today() {
         let (mut s, day) = (Spending::default(), Date::new(2026, 12, 31));
+        assert!(s.last(14, day).is_empty());
         s.note(at(100, 0.25), Some(at(900, 3.0)), day);
-        assert_eq!(s.last(2, day), [0.0, 0.25], "2.75 were used before, on days nobody knows");
+        assert_eq!(s.last(2, day), [0.25], "2.75 were used before, on days nobody knows");
         s.note(at(100, 0.5), Some(at(900, 3.25)), day);
         s.note(at(100, 0.5), Some(at(900, 3.25)), day);
         assert_eq!(s.last(1, day), [0.5], "the same answer twice counts once");
         // The next five hours, on the next day.
         s.note(at(200, 0.25), Some(at(900, 3.5)), day.add(1));
-        assert_eq!(s.last(3, day.add(1)), [0.0, 0.5, 0.25]);
+        assert_eq!(s.last(3, day.add(1)), [0.5, 0.25], "no days from before anything was counted");
         s.note(at(0, 0.0), Some(at(900, 3.5)), day.add(1));
         assert_eq!(s.last(1, day.add(1)), [0.25], "nothing is asked for any more");
     }

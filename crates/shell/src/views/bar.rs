@@ -221,6 +221,15 @@ pub fn part(used: u64, total: u64) -> f32 {
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
+/// The same with a digit after the point next to nothing and next to all, so that a little is not taken for none.
+pub fn fine(v: f32) -> String {
+    let p = v.clamp(0.0, 1.0) as f64 * 100.0;
+    if p > 0.0 && p < 1.0 || p > 99.0 && p < 100.0 {
+        smooth_core::i18n::percent(tenths(p.clamp(0.1, 99.9)))
+    } else {
+        percent(v)
+    }
+}
 pub fn load_color(c: &Palette, v: f32) -> Color {
     if v > 0.92 {
         c.bad
@@ -241,7 +250,7 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
     let words = if ai.count == Count::Left { tr("{} left") } else { tr("{} used") };
-    words.replace("{}", &percent(ai.shown(used / 100.0)))
+    words.replace("{}", &fine(ai.shown(used / 100.0)))
 }
 /// Bytes in a second, told in bits if that is what is wanted.
 pub fn speed(bar: &Bar, v: f64) -> String {
@@ -720,13 +729,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                // A sign in the ring says whose it is, and needs no name beside it, unless there are two of them.
+                let known = has_sign(&p.maker) && st.accounts.iter().filter(|a| a.maker == p.maker).count() == 1;
+                if known {
+                    f.add(24.0, |ui, r| {
+                        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, shown, load_color(&c, v), load_track(&c, v));
+                        crate::ui::sign(ui.p, r, 9.5, c.text);
+                    });
+                } else {
+                    f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                }
                 f.gap(7.0);
-                if cfg.detail == Detail::Names {
+                if cfg.detail == Detail::Names && !known {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), &percent(1.0), 13.0, 600, c.text);
+                f.sized(&fine(shown), &percent(1.0), 13.0, 600, c.text);
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);

@@ -556,13 +556,21 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
 
 /// The sign of a service, or its first letter.
 pub fn sign_of(p: &Painter, c: &Palette, maker: &str, r: Rect) {
-    if maker != "Vercel" {
+    if !has_sign(maker) {
         return letter(p, c, maker, r);
     }
     plate(p, c, r, r.h * 0.26, c.track);
+    sign(p, r, r.h * 0.54, c.text);
+}
+/// Whether there is a sign to draw for it.
+pub fn has_sign(maker: &str) -> bool {
+    maker == "Vercel"
+}
+/// The triangle of Vercel, `w` wide.
+pub fn sign(p: &Painter, r: Rect, w: f32, col: Color) {
     // All sides are equal. Its weight is low, so it stands a little higher than the middle.
-    let (w, h) = (r.h * 0.54, r.h * 0.54 * 0.866);
-    p.triangle(rect(r.cx() - w / 2.0, r.cy() - h * 0.56, w, h), c.text);
+    let h = w * 0.866;
+    p.triangle(rect(r.cx() - w / 2.0, r.cy() - h * 0.56, w, h), col);
 }
 
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
