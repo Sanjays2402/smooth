@@ -71,7 +71,7 @@ fn celsius(id: u64) -> Option<f32> {
     }
 }
 
-/// Holds the counters open, so keep it only as long as it is used.
+/// Holds the counters open until it may rest.
 #[derive(Default)]
 pub struct Cards {
     open: Option<(Counters, Counters)>,
@@ -83,6 +83,11 @@ pub struct Cards {
     shown: Option<u64>,
 }
 impl Cards {
+    /// Let go of the counters. How long the engines ran so far stays: without that the next reading has nothing to compare
+    /// with, and says that every card does nothing.
+    pub fn rest(&mut self) {
+        self.open = None;
+    }
     /// The card that stands for all comes first.
     pub fn sample(&mut self, celsius: bool) -> Vec<Gpu> {
         if self.open.is_none() {
@@ -122,6 +127,19 @@ impl Cards {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    #[test]
+    #[ignore = "measures this computer, which has to draw something meanwhile"]
+    fn the_first_reading_after_a_pause_says_something() {
+        let mut c = Cards::default();
+        c.sample(false);
+        for _ in 0..3 {
+            c.rest();
+            std::thread::sleep(Duration::from_secs(1));
+            let v = c.sample(false);
+            println!("{v:?}");
+            assert!(v.iter().any(|g| g.load > 0.0));
+        }
+    }
     #[test]
     #[ignore = "measures this computer"]
     fn what_a_reading_costs() {
