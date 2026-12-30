@@ -208,9 +208,14 @@ pub fn calendar_file(typed: &str) -> Option<String> {
     }
 }
 
-/// A username, @mention or pasted GitHub profile address.
+/// A username, @mention, or whose page a pasted address of GitHub is: a profile, or something in a repository.
 pub fn github_user(text: &str) -> &str {
     let path = text.split_once(['?', '#']).map_or(text, |(path, _)| path);
+    const SITE: &str = "github.com";
+    // Behind the site comes the name, and behind that whatever belongs to it. `git` writes a colon in between.
+    if let Some(behind) = path.to_ascii_lowercase().find(SITE).and_then(|i| path[i + SITE.len()..].strip_prefix(['/', ':'])) {
+        return behind.split('/').next().unwrap_or("");
+    }
     path.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("")
 }
 
@@ -407,6 +412,18 @@ mod tests {
         for input in ["ada", "@ada", "https://github.com/ada/", "https://github.com/ada?tab=repositories", "https://github.com/ada/#readme", "https://github.com/ada?tab=repositories&q=org/repo"] {
             assert_eq!(github_user(input), "ada", "{input}");
         }
+        // A repository belongs to somebody, and so does every page in it.
+        for input in [
+            "https://github.com/ada/engine",
+            "github.com/ada/engine",
+            "HTTPS://GitHub.com/ada/engine.git",
+            "https://github.com/ada/engine/issues/5?q=a",
+            "git@github.com:ada/engine.git",
+            "https://gist.github.com/ada/1843",
+        ] {
+            assert_eq!(github_user(input), "ada", "{input}");
+        }
+        assert_eq!((github_user("https://github.com/"), github_user("")), ("", ""));
     }
     #[test]
     fn reads_contributions() {
